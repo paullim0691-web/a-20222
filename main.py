@@ -1,188 +1,186 @@
-import os
-import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.ticker as ticker
-import seaborn as sns
-from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import r2_score, mean_absolute_error
+from matplotlib.patches import Circle, Polygon
 
-# ---------------------------------------------------------
-# 1. 스타일 및 컬러 팔레트 설정 (다크 대시보드 테마)
-# ---------------------------------------------------------
-plt.rcParams["font.family"] = "DejaVu Sans"
-plt.rcParams["axes.unicode_minus"] = False
+def draw_dynamic_diamond(carat: float, cut: str, color: str, clarity: str):
+    """4C 변수(Carat, Cut, Color, Clarity)에 따라 실시간으로 변하는 다이아몬드 렌더링"""
+    fig, ax = plt.subplots(figsize=(6, 5.2), facecolor="#0F172A")
+    ax.set_facecolor("#0F172A")
 
-BG_DARK = "#0F172A"      # 전체 배경 (Deep Navy)
-CARD_BG = "#1E293B"      # 서브플롯 배경 (Slate)
-TEXT_MAIN = "#F8FAFC"    # 메인 텍스트
-TEXT_SUB = "#94A3B8"     # 보조 텍스트
-GRID_COLOR = "#334155"   # 그리드 선
-ACCENT_CYAN = "#38BDF8"
-ACCENT_GOLD = "#FBBF24"
-ACCENT_PINK = "#F472B6"
-ACCENT_GREEN = "#34D399"
+    # 1. Carat에 따른 물리적 직경 스케일 (실제 라운드 브릴리언트 직경 공식 근사)
+    diameter_mm = 6.45 * (carat ** (1 / 3))
+    scale = (carat ** (1 / 3)) / (1.0 ** (1 / 3))  # 1.0ct 기준 상대 배율 (0.58 ~ 1.71)
+    r = min(1.35, max(0.45, 0.85 * scale))
 
-# ---------------------------------------------------------
-# 2. 데이터 로드 및 정제 (53,940행 -> 53,772행)
-# ---------------------------------------------------------
-if os.path.exists("diamonds.csv"):
-    df = pd.read_csv("diamonds.csv")
-else:
-    df = sns.load_dataset("diamonds")
+    # 2. Cut 등급에 따른 프로포션(테이블 너비, 크라운 높이, 파빌리온 깊이, 광채 강도)
+    cut_profiles = {
+        "Fair":      {"table_r": 0.68, "crown_h": 0.18, "pav_d": 0.92, "sparkle": 0.15, "fire_cnt": 2},
+        "Good":      {"table_r": 0.63, "crown_h": 0.21, "pav_d": 0.86, "sparkle": 0.35, "fire_cnt": 4},
+        "Very Good": {"table_r": 0.59, "crown_h": 0.23, "pav_d": 0.82, "sparkle": 0.55, "fire_cnt": 6},
+        "Premium":   {"table_r": 0.57, "crown_h": 0.24, "pav_d": 0.79, "sparkle": 0.78, "fire_cnt": 9},
+        "Ideal":     {"table_r": 0.55, "crown_h": 0.25, "pav_d": 0.77, "sparkle": 1.00, "fire_cnt": 13},
+    }
+    cp = cut_profiles[cut]
 
-df_dedup = df.drop_duplicates().reset_index(drop=True)
-cond_zero = (df_dedup["x"] == 0) | (df_dedup["y"] == 0) | (df_dedup["z"] == 0)
-cond_extreme = (df_dedup["y"] > 20) | (df_dedup["z"] > 10)
-df_clean = df_dedup[~(cond_zero | cond_extreme)].reset_index(drop=True)
+    # 3. Color 등급에 따른 바디 틴트 (D: 무색 아이스블루 ~ J: 옅은 옐로우)
+    color_palettes = {
+        "D": ("#F8FAFC", "#E0F2FE", "#BAE6FD", "#7DD3FC"),
+        "E": ("#F8FAFC", "#E2F1FC", "#C2E5FA", "#86D1F8"),
+        "F": ("#F9FAFB", "#E5F0F8", "#CBE3F4", "#93CEF2"),
+        "G": ("#FAFAF9", "#ECF0F1", "#D5E2EA", "#A5CBE2"),
+        "H": ("#FCFBF7", "#F2EFE4", "#E2DEC9", "#C5BFA3"),
+        "I": ("#FEFCE8", "#F7F1D0", "#EBE0AD", "#D4C382"),
+        "J": ("#FEF9C3", "#F5E9B0", "#E8D589", "#CFB55B"),
+    }
+    c_top, c_light, c_mid, c_dark = color_palettes[color]
 
-cut_cats = ["Fair", "Good", "Very Good", "Premium", "Ideal"]
-color_cats = ["J", "I", "H", "G", "F", "E", "D"]
-clarity_cats = ["I1", "SI2", "SI1", "VS2", "VS1", "VVS2", "VVS1", "IF"]
+    # 주요 좌표 계산 (중심 y=0.15 기준)
+    cy = 0.18
+    girdle_h = 0.035 * r
+    y_girdle_top = cy + girdle_h / 2
+    y_girdle_bot = cy - girdle_h / 2
+    y_table = y_girdle_top + cp["crown_h"] * r
+    y_culet = y_girdle_bot - cp["pav_d"] * r
+    tr = cp["table_r"] * r
 
-df_clean["cut"] = pd.Categorical(df_clean["cut"], categories=cut_cats, ordered=True)
-df_clean["color"] = pd.Categorical(df_clean["color"], categories=color_cats, ordered=True)
-df_clean["clarity"] = pd.Categorical(df_clean["clarity"], categories=clarity_cats, ordered=True)
+    # 4. 다면체 패싯(Facet) 폴리곤 구성 (라운드 브릴리언트 측면 투시도)
+    facets = [
+        # 크라운 (상단부)
+        ([(-tr, y_table), (tr, y_table), (tr * 0.55, y_girdle_top), (-tr * 0.55, y_girdle_top)], c_top),
+        ([(-r, y_girdle_top), (-tr, y_table), (-tr * 0.55, y_girdle_top)], c_light),
+        ([(tr, y_table), (r, y_girdle_top), (tr * 0.55, y_girdle_top)], c_mid),
+        ([(-tr * 0.55, y_girdle_top), (0, y_table), (tr * 0.55, y_girdle_top)], "#FFFFFF"),
+        # 거들 (중앙 테두리)
+        ([(-r, y_girdle_top), (r, y_girdle_top), (r, y_girdle_bot), (-r, y_girdle_bot)], c_dark),
+        # 파빌리온 (하단 원뿔부 5분할 면)
+        ([(-r, y_girdle_bot), (-tr * 0.65, y_girdle_bot), (0, y_culet)], c_mid),
+        ([(-tr * 0.65, y_girdle_bot), (-tr * 0.22, y_girdle_bot), (0, y_culet)], c_light),
+        ([(-tr * 0.22, y_girdle_bot), (tr * 0.22, y_girdle_bot), (0, y_culet)], c_top),
+        ([(tr * 0.22, y_girdle_bot), (tr * 0.65, y_girdle_bot), (0, y_culet)], c_mid),
+        ([(tr * 0.65, y_girdle_bot), (r, y_girdle_bot), (0, y_culet)], c_dark),
+    ]
 
-# ---------------------------------------------------------
-# 3. 4C Log-Log + One-Hot OLS 모델 학습 (8:2 층화 분할)
-# ---------------------------------------------------------
-df_prep = pd.DataFrame({
-    "log_carat": np.log(df_clean["carat"]),
-    "log_price": np.log(df_clean["price"]),
-})
-ohe_df = pd.get_dummies(df_clean[["cut", "color", "clarity"]], drop_first=True, dtype=int)
-df_final = pd.concat([df_prep, ohe_df], axis=1)
+    for coords, f_color in facets:
+        poly = Polygon(coords, closed=True, facecolor=f_color, edgecolor="#94A3B8", linewidth=0.9, alpha=0.95)
+        ax.add_patch(poly)
 
-bins = pd.qcut(df_final["log_price"], q=10, labels=False)
-train_df, test_df = train_test_split(df_final, test_size=0.2, random_state=42, stratify=bins)
+    # 5. Clarity 등급에 따른 내부 내포물(Inclusion) 렌더링
+    clarity_inclusions = {
+        "IF":   [],
+        "VVS1": [(0.18, -0.15, 0.008, "dot")],
+        "VVS2": [(-0.22, -0.12, 0.010, "dot"), (0.15, -0.28, 0.009, "dot")],
+        "VS1":  [(-0.25, -0.10, 0.014, "dot"), (0.20, -0.22, 0.013, "dot"), (-0.05, -0.35, 0.012, "dot")],
+        "VS2":  [(-0.30, -0.08, 0.018, "crystal"), (0.24, -0.18, 0.015, "dot"), (0.05, -0.32, 0.016, "dot"), (-0.12, -0.22, 0.012, "dot")],
+        "SI1":  [(-0.32, -0.08, 0.024, "crystal"), (0.28, -0.15, 0.022, "crystal"), (-0.08, -0.28, 0.035, "feather"), (0.12, -0.40, 0.018, "dot")],
+        "SI2":  [(-0.35, -0.06, 0.030, "crystal"), (0.30, -0.14, 0.028, "crystal"), (-0.12, -0.25, 0.055, "feather"), (0.18, -0.35, 0.045, "feather"), (0.0, -0.15, 0.022, "crystal")],
+        "I1":   [(-0.38, -0.05, 0.042, "crystal"), (0.33, -0.12, 0.038, "crystal"), (-0.18, -0.22, 0.085, "feather"), (0.20, -0.30, 0.075, "feather"), (0.02, -0.18, 0.045, "crystal"), (-0.05, -0.45, 0.060, "feather"), (0.10, -0.08, 0.032, "crystal")],
+    }
 
-X_train = train_df.drop(columns=["log_price"])
-y_train = train_df["log_price"]
-X_test = test_df.drop(columns=["log_price"])
-y_test = test_df["log_price"]
+    for dx, dy, sz, kind in clarity_inclusions[clarity]:
+        ix, iy = dx * r, cy + dy * r
+        if kind == "dot":
+            ax.add_patch(Circle((ix, iy), sz * r, color="#475569", alpha=0.65, zorder=5))
+        elif kind == "crystal":
+            ax.add_patch(Circle((ix, iy), sz * r, facecolor="#334155", edgecolor="#1E293B", linewidth=0.8, alpha=0.75, zorder=5))
+        elif kind == "feather":
+            ax.plot([ix - sz * r, ix + sz * r], [iy - sz * 0.5 * r, iy + sz * 0.5 * r], color="#475569", linewidth=1.3, alpha=0.75, zorder=5)
+            ax.plot([ix - sz * 0.6 * r, ix + sz * 0.8 * r], [iy + sz * 0.4 * r, iy - sz * 0.3 * r], color="#64748B", linewidth=1.0, alpha=0.65, zorder=5)
 
-lr = LinearRegression().fit(X_train, y_train)
-pred_test_log = lr.predict(X_test)
-pred_test_price = np.exp(pred_test_log)
-actual_test_price = np.exp(y_test)
+    # 6. Cut 등급에 따른 빛 반사 스파클(Brilliance & Fire) 효과
+    rng = np.random.default_rng(42)
+    fire_colors = ["#FFFFFF", "#38BDF8", "#F472B6", "#FBBF24", "#A78BFA"]
+    for i in range(cp["fire_cnt"]):
+        sx = rng.uniform(-0.75 * r, 0.75 * r)
+        sy = rng.uniform(y_culet + 0.25 * r, y_table - 0.02 * r)
+        s_len = (0.05 + 0.07 * cp["sparkle"]) * r
+        f_col = fire_colors[i % len(fire_colors)] if cp["sparkle"] > 0.5 else "#FFFFFF"
+        ax.plot([sx - s_len, sx + s_len], [sy, sy], color=f_col, lw=1.4, alpha=0.85, zorder=6)
+        ax.plot([sx, sx], [sy - s_len, sy + s_len], color=f_col, lw=1.4, alpha=0.85, zorder=6)
+        ax.scatter([sx], [sy], s=25 * cp["sparkle"], color="#FFFFFF", alpha=0.9, zorder=7)
 
-# 가격 배수 추출
-coef_s = pd.Series(lr.coef_, index=X_train.columns)
-mult_s = np.exp(coef_s)
+    # 7. 치수 보조선 및 스펙 라벨 표시
+    dim_y = y_table + 0.14
+    ax.plot([-r, r], [dim_y, dim_y], color="#38BDF8", lw=1.1, linestyle=":")
+    ax.plot([-r, -r], [y_girdle_top + 0.03, dim_y + 0.03], color="#38BDF8", lw=1.0)
+    ax.plot([r, r], [y_girdle_top + 0.03, dim_y + 0.03], color="#38BDF8", lw=1.0)
+    ax.text(0, dim_y + 0.04, f"Est. Diameter: {diameter_mm:.2f} mm ({carat:.2f} ct)", color="#38BDF8", ha="center", fontsize=10, fontweight="bold")
 
-# ---------------------------------------------------------
-# 4. 대시보드 레이아웃 구성 (2행 3열)
-# ---------------------------------------------------------
-fig = plt.figure(figsize=(20, 11.5), facecolor=BG_DARK)
-gs = fig.add_gridspec(2, 3, hspace=0.32, wspace=0.24, left=0.05, right=0.97, top=0.88, bottom=0.08)
+    ax.text(
+        0, -1.32,
+        f"Cut: {cut} (Brilliance {int(cp['sparkle']*100)}%)  |  Color: {color}  |  Clarity: {clarity}",
+        color="#E2E8F0", ha="center", fontsize=10, fontweight="bold"
+    )
 
-fig.suptitle(
-    "DIAMOND PRICING ANALYTICS  |  4C Log-Log OLS Regression Dashboard",
-    fontsize=20, fontweight="bold", color=TEXT_MAIN, y=0.95
-)
-fig.text(
-    0.5, 0.915,
-    f"Cleaned Dataset: {len(df_clean):,} Diamonds   •   Test R² (Log): {r2_score(y_test, pred_test_log):.4f}   •   "
-    f"Test R² (USD): {r2_score(actual_test_price, pred_test_price):.4f}   •   MAE: ${mean_absolute_error(actual_test_price, pred_test_price):.2f}",
-    ha="center", fontsize=12, color=ACCENT_CYAN
-)
+    ax.set_xlim(-1.55, 1.55)
+    ax.set_ylim(-1.45, 1.05)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    plt.tight_layout()
+    return fig
 
-def style_ax(ax, title, xlabel="", ylabel=""):
-    ax.set_facecolor(CARD_BG)
-    ax.set_title(title, fontsize=13, fontweight="bold", color=TEXT_MAIN, pad=12, loc="left")
-    ax.set_xlabel(xlabel, fontsize=10.5, color=TEXT_SUB)
-    ax.set_ylabel(ylabel, fontsize=10.5, color=TEXT_SUB)
-    ax.tick_params(colors=TEXT_SUB, labelsize=9.5)
-    ax.grid(True, color=GRID_COLOR, linestyle="--", linewidth=0.6, alpha=0.6)
-    for spine in ax.spines.values():
-        spine.set_edgecolor(GRID_COLOR)
 
-# [Panel 1] Carat vs Price 비선형 곡선 (Clarity 색상 구분)
-ax1 = fig.add_subplot(gs[0, 0])
-sample_df = df_clean.sample(n=4000, random_state=42)
-palette_clarity = sns.color_palette("viridis", n_colors=8)
-for idx, cl in enumerate(clarity_cats):
-    sub = sample_df[sample_df["clarity"] == cl]
-    ax1.scatter(sub["carat"], sub["price"], s=12, alpha=0.55, color=palette_clarity[idx], label=cl, edgecolors="none")
+# === TAB 4: 실시간 가격 예측 시뮬레이터 (다이아몬드 실시간 렌더링 포함) ===
+with tab4:
+    st.subheader("💎 실시간 다이아몬드 스펙 시뮬레이터 & 가격 예측")
+    st.markdown("왼쪽에서 **4C 스펙**을 조정하면 오른쪽 다이아몬드의 **크기·비율·색감·내부 내포물·광채**와 **예측 가격**이 실시간으로 바뀝니다.")
 
-style_ax(ax1, "01. Exponential Price Growth by Carat & Clarity", "Carat Weight", "Price (USD)")
-ax1.yaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
-ax1.set_xlim(0.15, 3.6)
-leg = ax1.legend(title="Clarity", fontsize=8, title_fontsize=8.5, frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, ncol=2, loc="upper left")
-plt.setp(leg.get_texts(), color=TEXT_MAIN)
-plt.setp(leg.get_title(), color=ACCENT_GOLD)
+    col_ctrl, col_gem = st.columns([1.05, 1.15])
 
-# [Panel 2] Simpson's Paradox: 단순 평균 가격 vs 평균 캐럿 (Cut 기준)
-ax2 = fig.add_subplot(gs[0, 1])
-cut_stats = df_clean.groupby("cut", observed=False).agg(mean_price=("price", "mean"), mean_carat=("carat", "mean")).reset_index()
-x_idx = np.arange(len(cut_stats))
-bars = ax2.bar(x_idx, cut_stats["mean_price"], width=0.5, color=ACCENT_CYAN, alpha=0.85, label="Mean Price ($)")
-style_ax(ax2, "02. Simpson's Paradox: Raw Price vs Carat by Cut", "Cut Grade", "Mean Price (USD)")
-ax2.set_xticks(x_idx)
-ax2.set_xticklabels(cut_stats["cut"])
-ax2.set_ylim(0, 5200)
-ax2.yaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
+    with col_ctrl:
+        in_carat = st.slider("1️⃣ Carat (무게 - 크기 변화)", min_value=0.20, max_value=4.00, value=1.00, step=0.05)
+        in_cut = st.select_slider(
+            "2️⃣ Cut (세공 등급 - 비율 및 광채 변화)",
+            options=["Fair", "Good", "Very Good", "Premium", "Ideal"],
+            value="Ideal",
+        )
+        in_color = st.select_slider(
+            "3️⃣ Color (색상 등급 - D 무색 ~ J 옐로우 틴트)",
+            options=["J", "I", "H", "G", "F", "E", "D"],
+            value="G",
+        )
+        in_clarity = st.select_slider(
+            "4️⃣ Clarity (투명도 - 내부 내포물 변화)",
+            options=["I1", "SI2", "SI1", "VS2", "VS1", "VVS2", "VVS1", "IF"],
+            value="VS2",
+        )
 
-for b in bars:
-    ax2.text(b.get_x() + b.get_width() / 2, b.get_height() + 90, f"${b.get_height():,.0f}", ha="center", fontsize=9, color=TEXT_MAIN, fontweight="bold")
+        # 예측 가격 계산
+        input_dict = {col: 0.0 for col in data["feature_cols"]}
+        input_dict["log_carat"] = np.log(in_carat)
+        if f"cut_{in_cut}" in input_dict:
+            input_dict[f"cut_{in_cut}"] = 1.0
+        if f"color_{in_color}" in input_dict:
+            input_dict[f"color_{in_color}"] = 1.0
+        if f"clarity_{in_clarity}" in input_dict:
+            input_dict[f"clarity_{in_clarity}"] = 1.0
 
-ax2_twin = ax2.twinx()
-ax2_twin.plot(x_idx, cut_stats["mean_carat"], color=ACCENT_GOLD, marker="o", linewidth=2.5, markersize=8, label="Mean Carat")
-ax2_twin.set_ylabel("Mean Carat", color=ACCENT_GOLD, fontsize=10.5)
-ax2_twin.tick_params(axis="y", colors=ACCENT_GOLD, labelsize=9.5)
-ax2_twin.set_ylim(0.5, 1.2)
-ax2_twin.grid(False)
-for spine in ax2_twin.spines.values():
-    spine.set_edgecolor(GRID_COLOR)
-for i, v in enumerate(cut_stats["mean_carat"]):
-    ax2_twin.text(i, v + 0.035, f"{v:.2f}ct", ha="center", fontsize=9, color=ACCENT_GOLD, fontweight="bold")
+        X_input = pd.DataFrame([input_dict])[data["feature_cols"]]
+        pred_log_val = data["lr_model"].predict(X_input)[0]
+        pred_usd = np.exp(pred_log_val)
 
-# [Panel 3] Color & Clarity 순수 가격 배수 (exp(coef))
-ax3 = fig.add_subplot(gs[0, 2])
-clarity_vals = [1.0] + [mult_s[f"clarity_{c}"] for c in clarity_cats[1:]]
-bars3 = ax3.barh(clarity_cats, clarity_vals, color=sns.color_palette("flare", n_colors=8), height=0.6)
-style_ax(ax3, "03. Pure Clarity Multiplier (vs I1 = 1.00x)", "Price Multiplier exp(β)", "Clarity Grade")
-ax3.set_xlim(0, 3.55)
-for b in bars3:
-    ax3.text(b.get_width() + 0.06, b.get_y() + b.get_height() / 2, f"{b.get_width():.2f}x", va="center", fontsize=9.5, color=TEXT_MAIN, fontweight="bold")
+        rmse_log = m["test_rmse_log"]
+        low_usd = np.exp(pred_log_val - rmse_log)
+        high_usd = np.exp(pred_log_val + rmse_log)
 
-# [Panel 4] Actual vs Predicted (Log Space)
-ax4 = fig.add_subplot(gs[1, 0])
-ax4.scatter(y_test, pred_test_log, s=8, alpha=0.22, color=ACCENT_CYAN, edgecolors="none")
-lims = [5.6, 10.1]
-ax4.plot(lims, lims, color=ACCENT_PINK, linestyle="--", linewidth=2, label="Ideal Fit (y = x)")
-style_ax(ax4, f"04. Actual vs Predicted: Log Space (R² = {r2_score(y_test, pred_test_log):.4f})", "Actual log(price)", "Predicted log(price)")
-ax4.set_xlim(lims)
-ax4.set_ylim(lims)
-leg4 = ax4.legend(frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, loc="upper left")
-plt.setp(leg4.get_texts(), color=TEXT_MAIN)
+        st.divider()
+        m1, m2 = st.columns(2)
+        m1.metric("예측 시장 가격 (USD)", f"${pred_usd:,.2f}", f"캐럿당 ${pred_usd / in_carat:,.0f}/ct")
+        m2.metric("예상 적정 구간 (±1σ)", f"${low_usd:,.0f} ~ ${high_usd:,.0f}")
 
-# [Panel 5] Actual vs Predicted (Original USD)
-ax5 = fig.add_subplot(gs[1, 1])
-ax5.scatter(actual_test_price, pred_test_price, s=10, alpha=0.22, color=ACCENT_GREEN, edgecolors="none")
-ax5.plot([0, 20000], [0, 20000], color=ACCENT_PINK, linestyle="--", linewidth=2, label="Ideal Fit (y = x)")
-style_ax(ax5, f"05. Actual vs Predicted: USD (R² = {r2_score(actual_test_price, pred_test_price):.4f})", "Actual Price (USD)", "Predicted Price (USD)")
-ax5.set_xlim(0, 20000)
-ax5.set_ylim(0, 30000)
-ax5.xaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
-ax5.yaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
-leg5 = ax5.legend(frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, loc="upper left")
-plt.setp(leg5.get_texts(), color=TEXT_MAIN)
+    with col_gem:
+        gem_fig = draw_dynamic_diamond(in_carat, in_cut, in_color, in_clarity)
+        st.pyplot(gem_fig, use_container_width=True)
+        plt.close(gem_fig)
 
-# [Panel 6] Log Residual Distribution (정규성 진단)
-ax6 = fig.add_subplot(gs[1, 2])
-res_log = y_test - pred_test_log
-sns.histplot(res_log, bins=55, kde=True, color=ACCENT_GOLD, ax=ax6, alpha=0.45, edgecolor=BG_DARK, line_kws={"linewidth": 2})
-ax6.axvline(0, color=ACCENT_PINK, linestyle="--", linewidth=2, label=f"Mean = {res_log.mean():.4f}")
-style_ax(ax6, f"06. Log Residual Distribution (Std = {res_log.std():.4f})", "Residual [Actual - Pred log(price)]", "Count")
-ax6.set_xlim(-0.75, 0.75)
-leg6 = ax6.legend(frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, loc="upper right")
-plt.setp(leg6.get_texts(), color=TEXT_MAIN)
 
-plt.savefig("diamond_dashboard.png", dpi=300, facecolor=BG_DARK)
-plt.show()
+
+
+
+
+
+
+
+
+
 
 
 
