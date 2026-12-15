@@ -1,17 +1,19 @@
 import matplotlib.pyplot as plt
 from matplotlib.patches import Circle, Polygon
+import numpy as np
+
 
 def draw_dynamic_diamond(carat: float, cut: str, color: str, clarity: str):
     """4C 변수(Carat, Cut, Color, Clarity)에 따라 실시간으로 변하는 다이아몬드 렌더링"""
     fig, ax = plt.subplots(figsize=(6, 5.2), facecolor="#0F172A")
     ax.set_facecolor("#0F172A")
 
-    # 1. Carat에 따른 물리적 직경 스케일 (실제 라운드 브릴리언트 직경 공식 근사)
+    # 1. Carat에 따른 물리적 직경 스케일
     diameter_mm = 6.45 * (carat ** (1 / 3))
-    scale = (carat ** (1 / 3)) / (1.0 ** (1 / 3))  # 1.0ct 기준 상대 배율 (0.58 ~ 1.71)
+    scale = (carat ** (1 / 3)) / (1.0 ** (1 / 3))
     r = min(1.35, max(0.45, 0.85 * scale))
 
-    # 2. Cut 등급에 따른 프로포션(테이블 너비, 크라운 높이, 파빌리온 깊이, 광채 강도)
+    # 2. Cut 등급에 따른 프로포션 및 광채 강도
     cut_profiles = {
         "Fair":      {"table_r": 0.68, "crown_h": 0.18, "pav_d": 0.92, "sparkle": 0.15, "fire_cnt": 2},
         "Good":      {"table_r": 0.63, "crown_h": 0.21, "pav_d": 0.86, "sparkle": 0.35, "fire_cnt": 4},
@@ -33,7 +35,6 @@ def draw_dynamic_diamond(carat: float, cut: str, color: str, clarity: str):
     }
     c_top, c_light, c_mid, c_dark = color_palettes[color]
 
-    # 주요 좌표 계산 (중심 y=0.15 기준)
     cy = 0.18
     girdle_h = 0.035 * r
     y_girdle_top = cy + girdle_h / 2
@@ -42,16 +43,13 @@ def draw_dynamic_diamond(carat: float, cut: str, color: str, clarity: str):
     y_culet = y_girdle_bot - cp["pav_d"] * r
     tr = cp["table_r"] * r
 
-    # 4. 다면체 패싯(Facet) 폴리곤 구성 (라운드 브릴리언트 측면 투시도)
+    # 4. 다면체 패싯(Facet) 폴리곤 구성
     facets = [
-        # 크라운 (상단부)
         ([(-tr, y_table), (tr, y_table), (tr * 0.55, y_girdle_top), (-tr * 0.55, y_girdle_top)], c_top),
         ([(-r, y_girdle_top), (-tr, y_table), (-tr * 0.55, y_girdle_top)], c_light),
         ([(tr, y_table), (r, y_girdle_top), (tr * 0.55, y_girdle_top)], c_mid),
         ([(-tr * 0.55, y_girdle_top), (0, y_table), (tr * 0.55, y_girdle_top)], "#FFFFFF"),
-        # 거들 (중앙 테두리)
         ([(-r, y_girdle_top), (r, y_girdle_top), (r, y_girdle_bot), (-r, y_girdle_bot)], c_dark),
-        # 파빌리온 (하단 원뿔부 5분할 면)
         ([(-r, y_girdle_bot), (-tr * 0.65, y_girdle_bot), (0, y_culet)], c_mid),
         ([(-tr * 0.65, y_girdle_bot), (-tr * 0.22, y_girdle_bot), (0, y_culet)], c_light),
         ([(-tr * 0.22, y_girdle_bot), (tr * 0.22, y_girdle_bot), (0, y_culet)], c_top),
@@ -85,7 +83,7 @@ def draw_dynamic_diamond(carat: float, cut: str, color: str, clarity: str):
             ax.plot([ix - sz * r, ix + sz * r], [iy - sz * 0.5 * r, iy + sz * 0.5 * r], color="#475569", linewidth=1.3, alpha=0.75, zorder=5)
             ax.plot([ix - sz * 0.6 * r, ix + sz * 0.8 * r], [iy + sz * 0.4 * r, iy - sz * 0.3 * r], color="#64748B", linewidth=1.0, alpha=0.65, zorder=5)
 
-    # 6. Cut 등급에 따른 빛 반사 스파클(Brilliance & Fire) 효과
+    # 6. Cut 등급에 따른 빛 반사 스파클(Brilliance & Fire)
     rng = np.random.default_rng(42)
     fire_colors = ["#FFFFFF", "#38BDF8", "#F472B6", "#FBBF24", "#A78BFA"]
     for i in range(cp["fire_cnt"]):
@@ -116,64 +114,6 @@ def draw_dynamic_diamond(carat: float, cut: str, color: str, clarity: str):
     ax.axis("off")
     plt.tight_layout()
     return fig
-
-
-# === TAB 4: 실시간 가격 예측 시뮬레이터 (다이아몬드 실시간 렌더링 포함) ===
-with tab4:
-    st.subheader("💎 실시간 다이아몬드 스펙 시뮬레이터 & 가격 예측")
-    st.markdown("왼쪽에서 **4C 스펙**을 조정하면 오른쪽 다이아몬드의 **크기·비율·색감·내부 내포물·광채**와 **예측 가격**이 실시간으로 바뀝니다.")
-
-    col_ctrl, col_gem = st.columns([1.05, 1.15])
-
-    with col_ctrl:
-        in_carat = st.slider("1️⃣ Carat (무게 - 크기 변화)", min_value=0.20, max_value=4.00, value=1.00, step=0.05)
-        in_cut = st.select_slider(
-            "2️⃣ Cut (세공 등급 - 비율 및 광채 변화)",
-            options=["Fair", "Good", "Very Good", "Premium", "Ideal"],
-            value="Ideal",
-        )
-        in_color = st.select_slider(
-            "3️⃣ Color (색상 등급 - D 무색 ~ J 옐로우 틴트)",
-            options=["J", "I", "H", "G", "F", "E", "D"],
-            value="G",
-        )
-        in_clarity = st.select_slider(
-            "4️⃣ Clarity (투명도 - 내부 내포물 변화)",
-            options=["I1", "SI2", "SI1", "VS2", "VS1", "VVS2", "VVS1", "IF"],
-            value="VS2",
-        )
-
-        # 예측 가격 계산
-        input_dict = {col: 0.0 for col in data["feature_cols"]}
-        input_dict["log_carat"] = np.log(in_carat)
-        if f"cut_{in_cut}" in input_dict:
-            input_dict[f"cut_{in_cut}"] = 1.0
-        if f"color_{in_color}" in input_dict:
-            input_dict[f"color_{in_color}"] = 1.0
-        if f"clarity_{in_clarity}" in input_dict:
-            input_dict[f"clarity_{in_clarity}"] = 1.0
-
-        X_input = pd.DataFrame([input_dict])[data["feature_cols"]]
-        pred_log_val = data["lr_model"].predict(X_input)[0]
-        pred_usd = np.exp(pred_log_val)
-
-        rmse_log = m["test_rmse_log"]
-        low_usd = np.exp(pred_log_val - rmse_log)
-        high_usd = np.exp(pred_log_val + rmse_log)
-
-        st.divider()
-        m1, m2 = st.columns(2)
-        m1.metric("예측 시장 가격 (USD)", f"${pred_usd:,.2f}", f"캐럿당 ${pred_usd / in_carat:,.0f}/ct")
-        m2.metric("예상 적정 구간 (±1σ)", f"${low_usd:,.0f} ~ ${high_usd:,.0f}")
-
-    with col_gem:
-        gem_fig = draw_dynamic_diamond(in_carat, in_cut, in_color, in_clarity)
-        st.pyplot(gem_fig, use_container_width=True)
-        plt.close(gem_fig)
-
-
-
-
 
 
 
