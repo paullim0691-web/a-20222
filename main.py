@@ -1,6 +1,195 @@
 import os
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.ticker as ticker
+import seaborn as sns
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import r2_score, mean_absolute_error
+
+# ---------------------------------------------------------
+# 1. 스타일 및 컬러 팔레트 설정 (다크 대시보드 테마)
+# ---------------------------------------------------------
+plt.rcParams["font.family"] = "DejaVu Sans"
+plt.rcParams["axes.unicode_minus"] = False
+
+BG_DARK = "#0F172A"      # 전체 배경 (Deep Navy)
+CARD_BG = "#1E293B"      # 서브플롯 배경 (Slate)
+TEXT_MAIN = "#F8FAFC"    # 메인 텍스트
+TEXT_SUB = "#94A3B8"     # 보조 텍스트
+GRID_COLOR = "#334155"   # 그리드 선
+ACCENT_CYAN = "#38BDF8"
+ACCENT_GOLD = "#FBBF24"
+ACCENT_PINK = "#F472B6"
+ACCENT_GREEN = "#34D399"
+
+# ---------------------------------------------------------
+# 2. 데이터 로드 및 정제 (53,940행 -> 53,772행)
+# ---------------------------------------------------------
+if os.path.exists("diamonds.csv"):
+    df = pd.read_csv("diamonds.csv")
+else:
+    df = sns.load_dataset("diamonds")
+
+df_dedup = df.drop_duplicates().reset_index(drop=True)
+cond_zero = (df_dedup["x"] == 0) | (df_dedup["y"] == 0) | (df_dedup["z"] == 0)
+cond_extreme = (df_dedup["y"] > 20) | (df_dedup["z"] > 10)
+df_clean = df_dedup[~(cond_zero | cond_extreme)].reset_index(drop=True)
+
+cut_cats = ["Fair", "Good", "Very Good", "Premium", "Ideal"]
+color_cats = ["J", "I", "H", "G", "F", "E", "D"]
+clarity_cats = ["I1", "SI2", "SI1", "VS2", "VS1", "VVS2", "VVS1", "IF"]
+
+df_clean["cut"] = pd.Categorical(df_clean["cut"], categories=cut_cats, ordered=True)
+df_clean["color"] = pd.Categorical(df_clean["color"], categories=color_cats, ordered=True)
+df_clean["clarity"] = pd.Categorical(df_clean["clarity"], categories=clarity_cats, ordered=True)
+
+# ---------------------------------------------------------
+# 3. 4C Log-Log + One-Hot OLS 모델 학습 (8:2 층화 분할)
+# ---------------------------------------------------------
+df_prep = pd.DataFrame({
+    "log_carat": np.log(df_clean["carat"]),
+    "log_price": np.log(df_clean["price"]),
+})
+ohe_df = pd.get_dummies(df_clean[["cut", "color", "clarity"]], drop_first=True, dtype=int)
+df_final = pd.concat([df_prep, ohe_df], axis=1)
+
+bins = pd.qcut(df_final["log_price"], q=10, labels=False)
+train_df, test_df = train_test_split(df_final, test_size=0.2, random_state=42, stratify=bins)
+
+X_train = train_df.drop(columns=["log_price"])
+y_train = train_df["log_price"]
+X_test = test_df.drop(columns=["log_price"])
+y_test = test_df["log_price"]
+
+lr = LinearRegression().fit(X_train, y_train)
+pred_test_log = lr.predict(X_test)
+pred_test_price = np.exp(pred_test_log)
+actual_test_price = np.exp(y_test)
+
+# 가격 배수 추출
+coef_s = pd.Series(lr.coef_, index=X_train.columns)
+mult_s = np.exp(coef_s)
+
+# ---------------------------------------------------------
+# 4. 대시보드 레이아웃 구성 (2행 3열)
+# ---------------------------------------------------------
+fig = plt.figure(figsize=(20, 11.5), facecolor=BG_DARK)
+gs = fig.add_gridspec(2, 3, hspace=0.32, wspace=0.24, left=0.05, right=0.97, top=0.88, bottom=0.08)
+
+fig.suptitle(
+    "DIAMOND PRICING ANALYTICS  |  4C Log-Log OLS Regression Dashboard",
+    fontsize=20, fontweight="bold", color=TEXT_MAIN, y=0.95
+)
+fig.text(
+    0.5, 0.915,
+    f"Cleaned Dataset: {len(df_clean):,} Diamonds   •   Test R² (Log): {r2_score(y_test, pred_test_log):.4f}   •   "
+    f"Test R² (USD): {r2_score(actual_test_price, pred_test_price):.4f}   •   MAE: ${mean_absolute_error(actual_test_price, pred_test_price):.2f}",
+    ha="center", fontsize=12, color=ACCENT_CYAN
+)
+
+def style_ax(ax, title, xlabel="", ylabel=""):
+    ax.set_facecolor(CARD_BG)
+    ax.set_title(title, fontsize=13, fontweight="bold", color=TEXT_MAIN, pad=12, loc="left")
+    ax.set_xlabel(xlabel, fontsize=10.5, color=TEXT_SUB)
+    ax.set_ylabel(ylabel, fontsize=10.5, color=TEXT_SUB)
+    ax.tick_params(colors=TEXT_SUB, labelsize=9.5)
+    ax.grid(True, color=GRID_COLOR, linestyle="--", linewidth=0.6, alpha=0.6)
+    for spine in ax.spines.values():
+        spine.set_edgecolor(GRID_COLOR)
+
+# [Panel 1] Carat vs Price 비선형 곡선 (Clarity 색상 구분)
+ax1 = fig.add_subplot(gs[0, 0])
+sample_df = df_clean.sample(n=4000, random_state=42)
+palette_clarity = sns.color_palette("viridis", n_colors=8)
+for idx, cl in enumerate(clarity_cats):
+    sub = sample_df[sample_df["clarity"] == cl]
+    ax1.scatter(sub["carat"], sub["price"], s=12, alpha=0.55, color=palette_clarity[idx], label=cl, edgecolors="none")
+
+style_ax(ax1, "01. Exponential Price Growth by Carat & Clarity", "Carat Weight", "Price (USD)")
+ax1.yaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
+ax1.set_xlim(0.15, 3.6)
+leg = ax1.legend(title="Clarity", fontsize=8, title_fontsize=8.5, frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, ncol=2, loc="upper left")
+plt.setp(leg.get_texts(), color=TEXT_MAIN)
+plt.setp(leg.get_title(), color=ACCENT_GOLD)
+
+# [Panel 2] Simpson's Paradox: 단순 평균 가격 vs 평균 캐럿 (Cut 기준)
+ax2 = fig.add_subplot(gs[0, 1])
+cut_stats = df_clean.groupby("cut", observed=False).agg(mean_price=("price", "mean"), mean_carat=("carat", "mean")).reset_index()
+x_idx = np.arange(len(cut_stats))
+bars = ax2.bar(x_idx, cut_stats["mean_price"], width=0.5, color=ACCENT_CYAN, alpha=0.85, label="Mean Price ($)")
+style_ax(ax2, "02. Simpson's Paradox: Raw Price vs Carat by Cut", "Cut Grade", "Mean Price (USD)")
+ax2.set_xticks(x_idx)
+ax2.set_xticklabels(cut_stats["cut"])
+ax2.set_ylim(0, 5200)
+ax2.yaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
+
+for b in bars:
+    ax2.text(b.get_x() + b.get_width() / 2, b.get_height() + 90, f"${b.get_height():,.0f}", ha="center", fontsize=9, color=TEXT_MAIN, fontweight="bold")
+
+ax2_twin = ax2.twinx()
+ax2_twin.plot(x_idx, cut_stats["mean_carat"], color=ACCENT_GOLD, marker="o", linewidth=2.5, markersize=8, label="Mean Carat")
+ax2_twin.set_ylabel("Mean Carat", color=ACCENT_GOLD, fontsize=10.5)
+ax2_twin.tick_params(axis="y", colors=ACCENT_GOLD, labelsize=9.5)
+ax2_twin.set_ylim(0.5, 1.2)
+ax2_twin.grid(False)
+for spine in ax2_twin.spines.values():
+    spine.set_edgecolor(GRID_COLOR)
+for i, v in enumerate(cut_stats["mean_carat"]):
+    ax2_twin.text(i, v + 0.035, f"{v:.2f}ct", ha="center", fontsize=9, color=ACCENT_GOLD, fontweight="bold")
+
+# [Panel 3] Color & Clarity 순수 가격 배수 (exp(coef))
+ax3 = fig.add_subplot(gs[0, 2])
+clarity_vals = [1.0] + [mult_s[f"clarity_{c}"] for c in clarity_cats[1:]]
+bars3 = ax3.barh(clarity_cats, clarity_vals, color=sns.color_palette("flare", n_colors=8), height=0.6)
+style_ax(ax3, "03. Pure Clarity Multiplier (vs I1 = 1.00x)", "Price Multiplier exp(β)", "Clarity Grade")
+ax3.set_xlim(0, 3.55)
+for b in bars3:
+    ax3.text(b.get_width() + 0.06, b.get_y() + b.get_height() / 2, f"{b.get_width():.2f}x", va="center", fontsize=9.5, color=TEXT_MAIN, fontweight="bold")
+
+# [Panel 4] Actual vs Predicted (Log Space)
+ax4 = fig.add_subplot(gs[1, 0])
+ax4.scatter(y_test, pred_test_log, s=8, alpha=0.22, color=ACCENT_CYAN, edgecolors="none")
+lims = [5.6, 10.1]
+ax4.plot(lims, lims, color=ACCENT_PINK, linestyle="--", linewidth=2, label="Ideal Fit (y = x)")
+style_ax(ax4, f"04. Actual vs Predicted: Log Space (R² = {r2_score(y_test, pred_test_log):.4f})", "Actual log(price)", "Predicted log(price)")
+ax4.set_xlim(lims)
+ax4.set_ylim(lims)
+leg4 = ax4.legend(frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, loc="upper left")
+plt.setp(leg4.get_texts(), color=TEXT_MAIN)
+
+# [Panel 5] Actual vs Predicted (Original USD)
+ax5 = fig.add_subplot(gs[1, 1])
+ax5.scatter(actual_test_price, pred_test_price, s=10, alpha=0.22, color=ACCENT_GREEN, edgecolors="none")
+ax5.plot([0, 20000], [0, 20000], color=ACCENT_PINK, linestyle="--", linewidth=2, label="Ideal Fit (y = x)")
+style_ax(ax5, f"05. Actual vs Predicted: USD (R² = {r2_score(actual_test_price, pred_test_price):.4f})", "Actual Price (USD)", "Predicted Price (USD)")
+ax5.set_xlim(0, 20000)
+ax5.set_ylim(0, 30000)
+ax5.xaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
+ax5.yaxis.set_major_formatter(ticker.StrMethodFormatter("${x:,.0f}"))
+leg5 = ax5.legend(frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, loc="upper left")
+plt.setp(leg5.get_texts(), color=TEXT_MAIN)
+
+# [Panel 6] Log Residual Distribution (정규성 진단)
+ax6 = fig.add_subplot(gs[1, 2])
+res_log = y_test - pred_test_log
+sns.histplot(res_log, bins=55, kde=True, color=ACCENT_GOLD, ax=ax6, alpha=0.45, edgecolor=BG_DARK, line_kws={"linewidth": 2})
+ax6.axvline(0, color=ACCENT_PINK, linestyle="--", linewidth=2, label=f"Mean = {res_log.mean():.4f}")
+style_ax(ax6, f"06. Log Residual Distribution (Std = {res_log.std():.4f})", "Residual [Actual - Pred log(price)]", "Count")
+ax6.set_xlim(-0.75, 0.75)
+leg6 = ax6.legend(frameon=True, facecolor=BG_DARK, edgecolor=GRID_COLOR, loc="upper right")
+plt.setp(leg6.get_texts(), color=TEXT_MAIN)
+
+plt.savefig("diamond_dashboard.png", dpi=300, facecolor=BG_DARK)
+plt.show()
+
+
+
+
+import os
+import numpy as np
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import seaborn as sns
